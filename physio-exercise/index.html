@@ -162,7 +162,7 @@
         <button class="step-btn" data-target="work" data-d="1">+</button></div>
       <div class="chips" id="workChips"><button class="chip" data-v="5">5 sec</button><button class="chip" data-v="10">10 sec</button><button class="chip" data-v="15">15 sec</button><button class="chip" data-v="20">20 sec</button><button class="chip" data-v="30">30 sec</button></div>
     </div>
-    <div class="card"><h2>Number of reps</h2>
+    <div class="card"><h2>Reps per set</h2>
       <div class="steppers"><button class="step-btn" data-target="reps" data-d="-1">&minus;</button>
         <input type="number" id="reps" min="1" max="99" value="6" inputmode="numeric">
         <button class="step-btn" data-target="reps" data-d="1">+</button></div>
@@ -173,6 +173,18 @@
         <input type="number" id="rest" min="0" max="600" value="2" inputmode="numeric">
         <button class="step-btn" data-target="rest" data-d="1">+</button></div>
       <div class="chips" id="restChips"><button class="chip" data-v="0">None</button><button class="chip" data-v="2">2 sec</button><button class="chip" data-v="3">3 sec</button><button class="chip" data-v="5">5 sec</button><button class="chip" data-v="10">10 sec</button></div>
+    </div>
+    <div class="card"><h2>Sets</h2>
+      <div class="steppers"><button class="step-btn" data-target="sets" data-d="-1">&minus;</button>
+        <input type="number" id="sets" min="1" max="20" value="1" inputmode="numeric">
+        <button class="step-btn" data-target="sets" data-d="1">+</button></div>
+      <div class="chips" id="setsChips"><button class="chip" data-v="1">1</button><button class="chip" data-v="2">2</button><button class="chip" data-v="3">3</button><button class="chip" data-v="4">4</button><button class="chip" data-v="5">5</button></div>
+    </div>
+    <div class="card"><h2>Rest between sets</h2>
+      <div class="steppers"><button class="step-btn" data-target="setrest" data-d="-1">&minus;</button>
+        <input type="number" id="setrest" min="0" max="600" value="30" inputmode="numeric">
+        <button class="step-btn" data-target="setrest" data-d="1">+</button></div>
+      <div class="chips" id="setrestChips"><button class="chip" data-v="0">None</button><button class="chip" data-v="15">15 sec</button><button class="chip" data-v="30">30 sec</button><button class="chip" data-v="45">45 sec</button><button class="chip" data-v="60">60 sec</button></div>
     </div>
     <div class="summary" id="setupSummary"></div>
     <button class="btn btn-primary" id="saveStartBtn">Save &amp; Start &#9654;</button>
@@ -276,13 +288,16 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   /* ---- sound ---- */
   var actx=null;
   function audio(){if(!actx){var C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C();}return actx;}
-  function ding(freq,dur){if(!soundOn)return;var ac=audio();if(!ac)return;if(ac.state==="suspended")ac.resume();
-    var t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type="sine";o.frequency.value=freq||880;
+  function ding(freq,dur,type){if(!soundOn)return;var ac=audio();if(!ac)return;if(ac.state==="suspended")ac.resume();
+    var t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type||"sine";o.frequency.value=freq||880;
     g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.5,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+(dur||0.35));
     o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+(dur||0.35)+0.02);}
   var startDing=function(){ding(880,0.30);};
   var endDing=function(){ding(660,0.18);setTimeout(function(){ding(990,0.30);},170);};
   var finishDing=function(){ding(523,0.2);setTimeout(function(){ding(659,0.2);},200);setTimeout(function(){ding(784,0.45);},400);};
+  /* distinct set cues — warmer triangle timbre, multi-note motifs */
+  var setStartDing=function(){ding(587,0.16,"triangle");setTimeout(function(){ding(880,0.36,"triangle");},150);};
+  var setEndDing=function(){ding(880,0.14,"triangle");setTimeout(function(){ding(659,0.14,"triangle");},160);setTimeout(function(){ding(440,0.40,"triangle");},320);};
   function vibe(m){if(navigator.vibrate)navigator.vibrate(m);}
   $("soundToggle").addEventListener("click",function(){soundOn=!soundOn;localStorage.setItem(SOUND_KEY,soundOn?"on":"off");this.textContent=soundOn?"🔊":"🔇";if(soundOn){audio();ding(880,0.15);}});
   $("soundToggle").textContent=soundOn?"🔊":"🔇";
@@ -294,13 +309,13 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
 
   /* ---- Timers tab ---- */
   function fmtDur(n){return n<60?n+"s":Math.floor(n/60)+"m"+(n%60?(" "+(n%60)+"s"):"");}
-  function totalSecs(p){return p.reps*p.work+Math.max(0,p.reps-1)*p.rest;}
+  function totalSecs(p){var sets=p.sets>0?p.sets:1,setrest=p.setrest!=null?p.setrest:0;var perSet=p.reps*p.work+Math.max(0,p.reps-1)*p.rest;return sets*perSet+Math.max(0,sets-1)*setrest;}
   function renderHome(){
     var list=$("presetList");list.innerHTML="";
     if(!presets.length){list.innerHTML='<div class="empty">No timers yet.<br>Tap + New timer, or start one from the Exercises tab.</div>';return;}
     presets.forEach(function(p){
       var el=document.createElement("div");el.className="preset";
-      el.innerHTML='<div class="info"><div class="name"></div><div class="meta">'+p.reps+' × '+p.work+'s hold · '+(p.rest>0?p.rest+'s break':'no break')+' · ~'+fmtDur(totalSecs(p))+'</div></div><button class="icon-btn" data-act="edit">✎</button><button class="go" data-act="go">▶</button>';
+      el.innerHTML='<div class="info"><div class="name"></div><div class="meta">'+((p.sets>1)?p.sets+' sets × ':'')+p.reps+' × '+p.work+'s hold · '+(p.rest>0?p.rest+'s break':'no break')+' · ~'+fmtDur(totalSecs(p))+'</div></div><button class="icon-btn" data-act="edit">✎</button><button class="go" data-act="go">▶</button>';
       el.querySelector(".name").textContent=p.name||"Untitled";
       el.querySelector('[data-act="go"]').addEventListener("click",function(){startRun(p);});
       el.querySelector('[data-act="edit"]').addEventListener("click",function(){openSetup(p);});
@@ -310,18 +325,18 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
 
   /* ---- Setup ---- */
   function clampInput(el){var v=parseInt(el.value,10),mn=parseInt(el.min,10),mx=parseInt(el.max,10);if(isNaN(v))v=mn;v=Math.max(mn,Math.min(mx,v));el.value=v;return v;}
-  function refreshChips(){[["work","workChips"],["reps","repChips"],["rest","restChips"]].forEach(function(pr){var val=parseInt($(pr[0]).value,10);$(pr[1]).querySelectorAll(".chip").forEach(function(c){c.classList.toggle("active",parseInt(c.dataset.v,10)===val);});});}
-  function updateSummary(){var w=clampInput($("work")),r=clampInput($("reps")),b=clampInput($("rest"));var total=r*w+Math.max(0,r-1)*b;$("setupSummary").innerHTML="<b>"+r+"</b> reps × <b>"+w+"s</b> hold"+(b>0?" · <b>"+b+"s</b> breaks":"")+" · total ~<b>"+fmtDur(total)+"</b>";refreshChips();}
-  function openSetup(p){setupMode="preset";editingId=p?p.id:null;$("pName").readOnly=false;$("pName").value=p?(p.name||""):"";$("work").value=p?p.work:5;$("reps").value=p?p.reps:6;$("rest").value=p?p.rest:2;$("deleteBtn").className="btn btn-danger";$("deleteBtn").textContent="Delete this timer";$("deleteBtn").style.display=p?"block":"none";updateSummary();show("setup");}
+  function refreshChips(){[["work","workChips"],["reps","repChips"],["rest","restChips"],["sets","setsChips"],["setrest","setrestChips"]].forEach(function(pr){var val=parseInt($(pr[0]).value,10);$(pr[1]).querySelectorAll(".chip").forEach(function(c){c.classList.toggle("active",parseInt(c.dataset.v,10)===val);});});}
+  function updateSummary(){var w=clampInput($("work")),r=clampInput($("reps")),b=clampInput($("rest")),s=clampInput($("sets")),sr=clampInput($("setrest"));var perSet=r*w+Math.max(0,r-1)*b;var total=s*perSet+Math.max(0,s-1)*sr;$("setupSummary").innerHTML=(s>1?"<b>"+s+"</b> sets × ":"")+"<b>"+r+"</b> reps × <b>"+w+"s</b> hold"+(b>0?" · <b>"+b+"s</b> rep-break":"")+(s>1&&sr>0?" · <b>"+sr+"s</b> set-rest":"")+" · total ~<b>"+fmtDur(total)+"</b>";refreshChips();}
+  function openSetup(p){setupMode="preset";editingId=p?p.id:null;$("pName").readOnly=false;$("pName").value=p?(p.name||""):"";$("work").value=p?p.work:5;$("reps").value=p?p.reps:6;$("rest").value=p?p.rest:2;$("sets").value=p?(p.sets||1):1;$("setrest").value=p?(p.setrest!=null?p.setrest:30):30;$("deleteBtn").className="btn btn-danger";$("deleteBtn").textContent="Delete this timer";$("deleteBtn").style.display=p?"block":"none";updateSummary();show("setup");}
   function exKey(ex){return ex.letter+"|"+ex.name;}
   function saveExSettings(){localStorage.setItem(EXSET_KEY,JSON.stringify(exSettings));}
-  function exTiming(ex){var o=exSettings[exKey(ex)]||{};return{work:o.work!=null?o.work:(ex.hold||5),reps:o.reps!=null?o.reps:(ex.reps||6),rest:o.rest!=null?o.rest:2};}
-  function openSetupEx(ex){setupMode="exercise";editingId=null;var t=exTiming(ex);$("pName").value=ex.name;$("pName").readOnly=true;$("work").value=t.work;$("reps").value=t.reps;$("rest").value=t.rest;$("deleteBtn").className="btn btn-ghost";$("deleteBtn").textContent="Reset to prescribed times";$("deleteBtn").style.display="block";updateSummary();show("setup");}
+  function exTiming(ex){var o=exSettings[exKey(ex)]||{};return{work:o.work!=null?o.work:(ex.hold||5),reps:o.reps!=null?o.reps:(ex.reps||6),rest:o.rest!=null?o.rest:2,sets:o.sets!=null?o.sets:(ex.sets||1),setrest:o.setrest!=null?o.setrest:30};}
+  function openSetupEx(ex){setupMode="exercise";editingId=null;var t=exTiming(ex);$("pName").value=ex.name;$("pName").readOnly=true;$("work").value=t.work;$("reps").value=t.reps;$("rest").value=t.rest;$("sets").value=t.sets;$("setrest").value=t.setrest;$("deleteBtn").className="btn btn-ghost";$("deleteBtn").textContent="Reset to prescribed times";$("deleteBtn").style.display="block";updateSummary();show("setup");}
   document.querySelectorAll(".step-btn").forEach(function(b){b.addEventListener("click",function(){var el=$(b.dataset.target);el.value=(parseInt(el.value,10)||0)+parseInt(b.dataset.d,10);clampInput(el);updateSummary();});});
-  document.querySelectorAll("#setup .chips").forEach(function(group){group.addEventListener("click",function(e){var chip=e.target.closest(".chip");if(!chip)return;var map={workChips:"work",repChips:"reps",restChips:"rest"};var target=map[group.id];$(target).value=chip.dataset.v;clampInput($(target));updateSummary();});});
-  ["work","reps","rest"].forEach(function(id){$(id).addEventListener("input",updateSummary);$(id).addEventListener("blur",updateSummary);});
-  function collect(){return{name:$("pName").value.trim()||"Untitled",work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest"))};}
-  function persistCurrent(){if(setupMode==="exercise"){var tt={work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest"))};exSettings[exKey(curEx)]=tt;saveExSettings();return{name:curEx.name,work:tt.work,reps:tt.reps,rest:tt.rest,img:curEx.img};}var data=collect();if(editingId){var p=presets.find(function(x){return x.id===editingId;});if(p){p.name=data.name;p.work=data.work;p.reps=data.reps;p.rest=data.rest;}}else{data.id=uid();presets.push(data);editingId=data.id;}save();return presets.find(function(x){return x.id===editingId;});}
+  document.querySelectorAll("#setup .chips").forEach(function(group){group.addEventListener("click",function(e){var chip=e.target.closest(".chip");if(!chip)return;var map={workChips:"work",repChips:"reps",restChips:"rest",setsChips:"sets",setrestChips:"setrest"};var target=map[group.id];$(target).value=chip.dataset.v;clampInput($(target));updateSummary();});});
+  ["work","reps","rest","sets","setrest"].forEach(function(id){$(id).addEventListener("input",updateSummary);$(id).addEventListener("blur",updateSummary);});
+  function collect(){return{name:$("pName").value.trim()||"Untitled",work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest")),sets:clampInput($("sets")),setrest:clampInput($("setrest"))};}
+  function persistCurrent(){if(setupMode==="exercise"){var tt={work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest")),sets:clampInput($("sets")),setrest:clampInput($("setrest"))};exSettings[exKey(curEx)]=tt;saveExSettings();return{name:curEx.name,work:tt.work,reps:tt.reps,rest:tt.rest,sets:tt.sets,setrest:tt.setrest,img:curEx.img};}var data=collect();if(editingId){var p=presets.find(function(x){return x.id===editingId;});if(p){p.name=data.name;p.work=data.work;p.reps=data.reps;p.rest=data.rest;p.sets=data.sets;p.setrest=data.setrest;}}else{data.id=uid();presets.push(data);editingId=data.id;}save();return presets.find(function(x){return x.id===editingId;});}
   $("newBtn").addEventListener("click",function(){audio();openSetup(null);});
   function backFromSetup(){if(setupMode==="exercise"&&curEx){openExercise(curEx);}else{setTab("home");}}
   $("setupBack").addEventListener("click",function(){backFromSetup();});
@@ -351,13 +366,13 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
     $("exPresc").textContent=ex.prescription||"No specific reps given";
     $("exInstr").textContent=ex.desc;
     var t=exTiming(ex);
-    $("exTiming").innerHTML="&#9201; <b>"+t.reps+"</b> reps &times; <b>"+t.work+"s</b> hold"+(t.rest>0?" &middot; <b>"+t.rest+"s</b> break":" &middot; no break");
+    $("exTiming").innerHTML="&#9201; "+(t.sets>1?"<b>"+t.sets+"</b> sets &times; ":"")+"<b>"+t.reps+"</b> reps &times; <b>"+t.work+"s</b> hold"+(t.rest>0?" &middot; <b>"+t.rest+"s</b> break":" &middot; no break")+((t.sets>1&&t.setrest>0)?" &middot; <b>"+t.setrest+"s</b> set-rest":"");
     $("exDoneNote").textContent=todayDoneNames().indexOf(ex.name)>=0?"✓ Done today":"";
     show("exdetail");
   }
   $("exBack").addEventListener("click",function(){setTab("exercises");});
   $("exEdit").addEventListener("click",function(){audio();if(curEx)openSetupEx(curEx);});
-  $("exStart").addEventListener("click",function(){audio();if(!curEx)return;var t=exTiming(curEx);startRun({name:curEx.name,work:t.work,reps:t.reps,rest:t.rest,img:curEx.img});});
+  $("exStart").addEventListener("click",function(){audio();if(!curEx)return;var t=exTiming(curEx);startRun({name:curEx.name,work:t.work,reps:t.reps,rest:t.rest,sets:t.sets,setrest:t.setrest,img:curEx.img});});
   $("exDone").addEventListener("click",function(){if(!curEx)return;logDone(curEx.name);vibe(60);$("exDoneNote").textContent="✓ Logged just now";toast("Logged – nice work!");});
 
   /* ---- Runner ---- */
@@ -370,7 +385,8 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   function paintDots(){var kids=$("dots").children;for(var i=0;i<kids.length;i++)kids[i].className="dot"+(i<R.repIndex?" done":(i===R.repIndex?" current":""));}
   function startRun(p){
     audio();
-    R={p:p,phase:"ready",repIndex:0,remaining:3,phaseLen:3,paused:false,endAt:0,logged:false};
+    var sets=p.sets>0?p.sets:1,setrest=p.setrest!=null?p.setrest:0;
+    R={p:p,sets:sets,setrest:setrest,phase:"ready",repIndex:0,setIndex:0,remaining:3,phaseLen:3,paused:false,endAt:0,logged:false};
     $("runName").textContent=p.name;
     if(p.img){$("runImg").src=p.img;$("runImg").style.display="block";}else{$("runImg").style.display="none";}
     buildDots(p.reps);$("pauseBtn").textContent="Pause";show("run");reqWake();enterPhase("ready",3);loop();
@@ -379,22 +395,36 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   function enterPhase(phase,len){
     R.phase=phase;R.phaseLen=len;R.remaining=len;R.endAt=performance.now()+len*1000;
     if(phase==="ready"){$("phaseLabel").textContent="Get ready";$("progCircle").style.stroke=css("--rest");}
-    else if(phase==="work"){$("phaseLabel").textContent="Hold";$("progCircle").style.stroke=css("--work");startDing();vibe(80);}
+    else if(phase==="work"){$("phaseLabel").textContent="Hold";$("progCircle").style.stroke=css("--work");if(R.repIndex===0&&R.sets>1){setStartDing();}else{startDing();}vibe(80);}
     else if(phase==="rest"){$("phaseLabel").textContent="Break";$("progCircle").style.stroke=css("--rest");}
-    $("repCounter").textContent=(phase==="work"||phase==="rest")?"Rep "+(R.repIndex+1)+" / "+R.p.reps:"";
+    else if(phase==="setrest"){$("phaseLabel").textContent="Set break";$("progCircle").style.stroke=css("--rest");}
+    if(phase==="work"||phase==="rest"){$("repCounter").textContent=(R.sets>1?"Set "+(R.setIndex+1)+"/"+R.sets+" · ":"")+"Rep "+(R.repIndex+1)+"/"+R.p.reps;}
+    else if(phase==="setrest"){$("repCounter").textContent="Set "+(R.setIndex+1)+" done · next up Set "+(R.setIndex+2)+"/"+R.sets;}
+    else {$("repCounter").textContent="";}
     paintDots();renderRun();
   }
   function nextPhase(){var p=R.p;
     if(R.phase==="ready"){enterPhase("work",p.work);}
-    else if(R.phase==="work"){endDing();vibe([60,40,60]);if(R.repIndex>=p.reps-1){return finish();}if(p.rest>0){enterPhase("rest",p.rest);}else{R.repIndex++;enterPhase("work",p.work);}}
+    else if(R.phase==="work"){
+      var setDone=R.repIndex>=p.reps-1;
+      if(setDone&&R.sets>1){setEndDing();vibe([120,60,120]);}else{endDing();vibe([60,40,60]);}
+      if(setDone){
+        if(R.setIndex>=R.sets-1){return finish();}
+        if(R.setrest>0){enterPhase("setrest",R.setrest);}
+        else{R.setIndex++;R.repIndex=0;buildDots(p.reps);enterPhase("work",p.work);}
+      } else {
+        if(p.rest>0){enterPhase("rest",p.rest);}else{R.repIndex++;enterPhase("work",p.work);}
+      }
+    }
     else if(R.phase==="rest"){R.repIndex++;enterPhase("work",p.work);}
+    else if(R.phase==="setrest"){R.setIndex++;R.repIndex=0;buildDots(p.reps);enterPhase("work",p.work);}
   }
   function renderRun(){var secs=Math.max(0,Math.ceil(R.remaining));$("bigTime").textContent=secs;var frac=R.phaseLen>0?(R.remaining/R.phaseLen):0;frac=Math.max(0,Math.min(1,frac));$("progCircle").style.strokeDashoffset=CIRC*(1-frac);}
   function loop(){cancelAnimationFrame(tickTimer);function frame(){if(!R||R.paused)return;R.remaining=(R.endAt-performance.now())/1000;if(R.remaining<=0){R.remaining=0;renderRun();nextPhase();if(R&&!R.paused&&R.phase)tickTimer=requestAnimationFrame(frame);return;}renderRun();tickTimer=requestAnimationFrame(frame);}tickTimer=requestAnimationFrame(frame);}
   function finish(){
     finishDing();vibe([100,60,100,60,200]);
     if(R&&!R.logged){logDone(R.p.name);R.logged=true;}
-    $("phaseLabel").textContent="Done! 🎉";$("bigTime").textContent="✓";$("repCounter").textContent=R.p.reps+" reps · logged";
+    $("phaseLabel").textContent="Done! 🎉";$("bigTime").textContent="✓";$("repCounter").textContent=(R.sets>1?R.sets+" sets × ":"")+R.p.reps+" reps · logged";
     $("progCircle").style.strokeDashoffset=0;$("progCircle").style.stroke=css("--work");
     var kids=$("dots").children;for(var i=0;i<kids.length;i++)kids[i].className="dot done";
     R=null;cancelAnimationFrame(tickTimer);relWake();$("pauseBtn").textContent="Done";
