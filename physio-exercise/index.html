@@ -137,7 +137,10 @@
 <body>
 <header>
   <h1 id="hTitle">Physio<span>&middot;</span>Timer</h1>
-  <button id="soundToggle" class="icon-btn" title="Sound on/off">&#128266;</button>
+  <span style="display:flex;gap:8px">
+    <button id="voiceToggle" class="icon-btn" title="Voice cues (up/down) on/off">&#128483;&#65039;</button>
+    <button id="soundToggle" class="icon-btn" title="Sound on/off">&#128266;</button>
+  </span>
 </header>
 
 <div class="wrap">
@@ -253,6 +256,8 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   var presets=loadJSON(STORE_KEY,[]);
   var logs=loadJSON(LOG_KEY,[]);
   var soundOn=localStorage.getItem(SOUND_KEY)!=="off";
+  var VOICE_KEY="physio.voice.v1";
+  var voiceOn=localStorage.getItem(VOICE_KEY)==="on";
   var editingId=null;
   var EXSET_KEY="physio.exsettings.v1";
   var exSettings=loadJSON(EXSET_KEY,{});
@@ -287,8 +292,13 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
 
   /* ---- sound ---- */
   var actx=null;
-  function audio(){if(!actx){var C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C();}return actx;}
-  function ding(freq,dur,type){if(!soundOn)return;var ac=audio();if(!ac)return;if(ac.state==="suspended")ac.resume();
+  function audio(){if(!actx||actx.state==="closed"){var C=window.AudioContext||window.webkitAudioContext;if(C)actx=new C();}return actx;}
+  function resumeAudio(){var ac=audio();if(ac&&ac.state!=="running"){try{ac.resume();}catch(e){}}}
+  // the OS suspends audio when the screen locks / app backgrounds — wake it back up
+  document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")resumeAudio();});
+  window.addEventListener("focus",resumeAudio);
+  ["pointerdown","touchstart","touchend","click","keydown"].forEach(function(ev){document.addEventListener(ev,resumeAudio,{passive:true});});
+  function ding(freq,dur,type){if(!soundOn)return;var ac=audio();if(!ac)return;if(ac.state!=="running"){try{ac.resume();}catch(e){}}
     var t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type||"sine";o.frequency.value=freq||880;
     g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.5,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+(dur||0.35));
     o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+(dur||0.35)+0.02);}
@@ -299,8 +309,12 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   var setStartDing=function(){ding(587,0.16,"triangle");setTimeout(function(){ding(880,0.36,"triangle");},150);};
   var setEndDing=function(){ding(880,0.14,"triangle");setTimeout(function(){ding(659,0.14,"triangle");},160);setTimeout(function(){ding(440,0.40,"triangle");},320);};
   function vibe(m){if(navigator.vibrate)navigator.vibrate(m);}
+  /* ---- voice cues (built-in phone speech) ---- */
+  function say(text){if(!voiceOn||!("speechSynthesis" in window))return;try{var u=new SpeechSynthesisUtterance(text);u.rate=1;u.pitch=1;u.volume=1;window.speechSynthesis.cancel();window.speechSynthesis.speak(u);}catch(e){}}
   $("soundToggle").addEventListener("click",function(){soundOn=!soundOn;localStorage.setItem(SOUND_KEY,soundOn?"on":"off");this.textContent=soundOn?"🔊":"🔇";if(soundOn){audio();ding(880,0.15);}});
   $("soundToggle").textContent=soundOn?"🔊":"🔇";
+  $("voiceToggle").addEventListener("click",function(){voiceOn=!voiceOn;localStorage.setItem(VOICE_KEY,voiceOn?"on":"off");this.classList.toggle("off",!voiceOn);this.style.opacity=voiceOn?"1":"0.4";if(voiceOn)say("up");});
+  $("voiceToggle").style.opacity=voiceOn?"1":"0.4";
 
   /* ---- logging ---- */
   function logDone(name){logs.push({name:name,ts:Date.now()});saveLogs();}
@@ -395,7 +409,7 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   function enterPhase(phase,len){
     R.phase=phase;R.phaseLen=len;R.remaining=len;R.endAt=performance.now()+len*1000;
     if(phase==="ready"){$("phaseLabel").textContent="Get ready";$("progCircle").style.stroke=css("--rest");}
-    else if(phase==="work"){$("phaseLabel").textContent="Hold";$("progCircle").style.stroke=css("--work");if(R.repIndex===0&&R.sets>1){setStartDing();}else{startDing();}vibe(80);}
+    else if(phase==="work"){$("phaseLabel").textContent="Hold";$("progCircle").style.stroke=css("--work");if(R.repIndex===0&&R.sets>1){setStartDing();}else{startDing();}vibe(80);say("up");}
     else if(phase==="rest"){$("phaseLabel").textContent="Break";$("progCircle").style.stroke=css("--rest");}
     else if(phase==="setrest"){$("phaseLabel").textContent="Set break";$("progCircle").style.stroke=css("--rest");}
     if(phase==="work"||phase==="rest"){$("repCounter").textContent=(R.sets>1?"Set "+(R.setIndex+1)+"/"+R.sets+" · ":"")+"Rep "+(R.repIndex+1)+"/"+R.p.reps;}
@@ -407,6 +421,7 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
     if(R.phase==="ready"){enterPhase("work",p.work);}
     else if(R.phase==="work"){
       var setDone=R.repIndex>=p.reps-1;
+      say("down");
       if(setDone&&R.sets>1){setEndDing();vibe([120,60,120]);}else{endDing();vibe([60,40,60]);}
       if(setDone){
         if(R.setIndex>=R.sets-1){return finish();}
