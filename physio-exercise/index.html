@@ -192,8 +192,9 @@
     <h2 id="exName" style="margin:0 0 10px;font-size:20px"></h2>
     <div class="presc" id="exPresc"></div>
     <div class="instr" id="exInstr"></div>
+    <div class="summary" id="exTiming"></div>
     <button class="btn btn-primary" id="exStart">Start timer for this &#9654;</button>
-    <button class="btn btn-ghost" id="exDone">Mark as done now &#10003;</button>
+    <div class="row"><button class="btn btn-ghost" id="exEdit">Edit timing &#9998;</button><button class="btn btn-ghost" id="exDone">Mark as done &#10003;</button></div>
     <div class="done-note" id="exDoneNote"></div>
   </section>
 
@@ -241,6 +242,9 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   var logs=loadJSON(LOG_KEY,[]);
   var soundOn=localStorage.getItem(SOUND_KEY)!=="off";
   var editingId=null;
+  var EXSET_KEY="physio.exsettings.v1";
+  var exSettings=loadJSON(EXSET_KEY,{});
+  var setupMode="preset";
 
   var $=function(id){return document.getElementById(id);};
   var views={home:$("home"),setup:$("setup"),exercises:$("exercises"),exdetail:$("exdetail"),run:$("run"),history:$("history")};
@@ -308,18 +312,23 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
   function clampInput(el){var v=parseInt(el.value,10),mn=parseInt(el.min,10),mx=parseInt(el.max,10);if(isNaN(v))v=mn;v=Math.max(mn,Math.min(mx,v));el.value=v;return v;}
   function refreshChips(){[["work","workChips"],["reps","repChips"],["rest","restChips"]].forEach(function(pr){var val=parseInt($(pr[0]).value,10);$(pr[1]).querySelectorAll(".chip").forEach(function(c){c.classList.toggle("active",parseInt(c.dataset.v,10)===val);});});}
   function updateSummary(){var w=clampInput($("work")),r=clampInput($("reps")),b=clampInput($("rest"));var total=r*w+Math.max(0,r-1)*b;$("setupSummary").innerHTML="<b>"+r+"</b> reps × <b>"+w+"s</b> hold"+(b>0?" · <b>"+b+"s</b> breaks":"")+" · total ~<b>"+fmtDur(total)+"</b>";refreshChips();}
-  function openSetup(p){editingId=p?p.id:null;$("pName").value=p?(p.name||""):"";$("work").value=p?p.work:5;$("reps").value=p?p.reps:6;$("rest").value=p?p.rest:2;$("deleteBtn").style.display=p?"block":"none";updateSummary();show("setup");}
+  function openSetup(p){setupMode="preset";editingId=p?p.id:null;$("pName").readOnly=false;$("pName").value=p?(p.name||""):"";$("work").value=p?p.work:5;$("reps").value=p?p.reps:6;$("rest").value=p?p.rest:2;$("deleteBtn").className="btn btn-danger";$("deleteBtn").textContent="Delete this timer";$("deleteBtn").style.display=p?"block":"none";updateSummary();show("setup");}
+  function exKey(ex){return ex.letter+"|"+ex.name;}
+  function saveExSettings(){localStorage.setItem(EXSET_KEY,JSON.stringify(exSettings));}
+  function exTiming(ex){var o=exSettings[exKey(ex)]||{};return{work:o.work!=null?o.work:(ex.hold||5),reps:o.reps!=null?o.reps:(ex.reps||6),rest:o.rest!=null?o.rest:2};}
+  function openSetupEx(ex){setupMode="exercise";editingId=null;var t=exTiming(ex);$("pName").value=ex.name;$("pName").readOnly=true;$("work").value=t.work;$("reps").value=t.reps;$("rest").value=t.rest;$("deleteBtn").className="btn btn-ghost";$("deleteBtn").textContent="Reset to prescribed times";$("deleteBtn").style.display="block";updateSummary();show("setup");}
   document.querySelectorAll(".step-btn").forEach(function(b){b.addEventListener("click",function(){var el=$(b.dataset.target);el.value=(parseInt(el.value,10)||0)+parseInt(b.dataset.d,10);clampInput(el);updateSummary();});});
   document.querySelectorAll("#setup .chips").forEach(function(group){group.addEventListener("click",function(e){var chip=e.target.closest(".chip");if(!chip)return;var map={workChips:"work",repChips:"reps",restChips:"rest"};var target=map[group.id];$(target).value=chip.dataset.v;clampInput($(target));updateSummary();});});
   ["work","reps","rest"].forEach(function(id){$(id).addEventListener("input",updateSummary);$(id).addEventListener("blur",updateSummary);});
   function collect(){return{name:$("pName").value.trim()||"Untitled",work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest"))};}
-  function persistCurrent(){var data=collect();if(editingId){var p=presets.find(function(x){return x.id===editingId;});if(p){p.name=data.name;p.work=data.work;p.reps=data.reps;p.rest=data.rest;}}else{data.id=uid();presets.push(data);editingId=data.id;}save();return presets.find(function(x){return x.id===editingId;});}
+  function persistCurrent(){if(setupMode==="exercise"){var tt={work:clampInput($("work")),reps:clampInput($("reps")),rest:clampInput($("rest"))};exSettings[exKey(curEx)]=tt;saveExSettings();return{name:curEx.name,work:tt.work,reps:tt.reps,rest:tt.rest,img:curEx.img};}var data=collect();if(editingId){var p=presets.find(function(x){return x.id===editingId;});if(p){p.name=data.name;p.work=data.work;p.reps=data.reps;p.rest=data.rest;}}else{data.id=uid();presets.push(data);editingId=data.id;}save();return presets.find(function(x){return x.id===editingId;});}
   $("newBtn").addEventListener("click",function(){audio();openSetup(null);});
-  $("setupBack").addEventListener("click",function(){setTab("home");});
-  $("cancelBtn").addEventListener("click",function(){setTab("home");});
-  $("saveOnlyBtn").addEventListener("click",function(){persistCurrent();toast("Saved");setTab("home");});
+  function backFromSetup(){if(setupMode==="exercise"&&curEx){openExercise(curEx);}else{setTab("home");}}
+  $("setupBack").addEventListener("click",function(){backFromSetup();});
+  $("cancelBtn").addEventListener("click",function(){backFromSetup();});
+  $("saveOnlyBtn").addEventListener("click",function(){persistCurrent();if(setupMode==="exercise"){toast("Timing saved");openExercise(curEx);}else{toast("Saved");setTab("home");}});
   $("saveStartBtn").addEventListener("click",function(){audio();var p=persistCurrent();startRun(p);});
-  $("deleteBtn").addEventListener("click",function(){if(!editingId)return;presets=presets.filter(function(x){return x.id!==editingId;});save();toast("Deleted");setTab("home");});
+  $("deleteBtn").addEventListener("click",function(){if(setupMode==="exercise"){delete exSettings[exKey(curEx)];saveExSettings();toast("Reset to prescribed");openSetupEx(curEx);return;}if(!editingId)return;presets=presets.filter(function(x){return x.id!==editingId;});save();toast("Deleted");setTab("home");});
 
   /* ---- Exercises library ---- */
   function todayDoneNames(){var k=dayKey(new Date());var m=logsByDay()[k]||[];return m.map(function(x){return x.name;});}
@@ -341,11 +350,14 @@ const EXERCISES = [{"letter":"A","name":"Passive left side glide","prescription"
     $("exImg").src=ex.img;$("exName").textContent=ex.letter+". "+ex.name;
     $("exPresc").textContent=ex.prescription||"No specific reps given";
     $("exInstr").textContent=ex.desc;
+    var t=exTiming(ex);
+    $("exTiming").innerHTML="&#9201; <b>"+t.reps+"</b> reps &times; <b>"+t.work+"s</b> hold"+(t.rest>0?" &middot; <b>"+t.rest+"s</b> break":" &middot; no break");
     $("exDoneNote").textContent=todayDoneNames().indexOf(ex.name)>=0?"✓ Done today":"";
     show("exdetail");
   }
   $("exBack").addEventListener("click",function(){setTab("exercises");});
-  $("exStart").addEventListener("click",function(){audio();if(!curEx)return;startRun({name:curEx.name,work:curEx.hold,reps:curEx.reps,rest:2,img:curEx.img});});
+  $("exEdit").addEventListener("click",function(){audio();if(curEx)openSetupEx(curEx);});
+  $("exStart").addEventListener("click",function(){audio();if(!curEx)return;var t=exTiming(curEx);startRun({name:curEx.name,work:t.work,reps:t.reps,rest:t.rest,img:curEx.img});});
   $("exDone").addEventListener("click",function(){if(!curEx)return;logDone(curEx.name);vibe(60);$("exDoneNote").textContent="✓ Logged just now";toast("Logged – nice work!");});
 
   /* ---- Runner ---- */
