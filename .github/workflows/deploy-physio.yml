@@ -1,0 +1,49 @@
+name: Deploy Physio Timer to Pages
+
+on:
+  push:
+    branches:
+      - main
+      # Lets you preview before merging. Remove this line once merged to main.
+      - claude/physio-exercise-setup-qqexj0
+    paths:
+      - "physio-exercise/**"
+      - ".github/workflows/deploy-physio.yml"
+  workflow_dispatch: {}   # allow manual runs from the Actions tab
+
+# Permissions needed to publish to GitHub Pages
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one deploy at a time; let a newer run supersede an in-progress one
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the physio-exercise folder as the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: physio-exercise
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

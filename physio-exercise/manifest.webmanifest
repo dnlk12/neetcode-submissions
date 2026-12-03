@@ -1,0 +1,19 @@
+{
+  "name": "Physio Exercise Timer",
+  "short_name": "Physio",
+  "description": "Simple interval timer for physio exercises — set hold time, reps and breaks, with ding sounds.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
